@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Globe Swipe — Randomized Feed (Weather 3rd, Weekend last)</title>
+<style>
+  :root{
+    --bg:#0b0b10; --text:#fff; --muted:#b8c1d1;
+    --accent:#7c5cff; --accent2:#ff4ecd;
+    --glass:rgba(0,0,0,.42); --ring:rgba(255,255,255,.15);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--text);overflow:hidden}
+  .app{position:relative;height:100vh;width:100vw;overflow:hidden;touch-action:none;user-select:none;}
+
+  /* Progress */
+  .progress{position:absolute;left:16px;right:16px;top:12px;height:3px;background:var(--ring);border-radius:999px;overflow:hidden;z-index:30}
+  .progress-fill{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .25s ease}
+
+  /* Cards */
+  #cards{position:absolute;inset:0}
+  .card{position:absolute;inset:0;display:flex;flex-direction:column;will-change:transform,opacity;transition:transform .35s cubic-bezier(.22,.61,.36,1),opacity .25s ease}
+  .card.active{transform:translateY(0);z-index:3;opacity:1}
+  .card.next{transform:translateY(100%);z-index:1;opacity:1}
+  .card.prev{transform:translateY(-100%);z-index:1;opacity:1}
+
+  /* Layers */
+  .media{position:relative;flex:1;overflow:hidden}
+  .blur-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:blur(40px) brightness(.7);transform:scale(1.1)}
+  .img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+  .shade{position:absolute;inset:0;background:linear-gradient(to top, rgba(0,0,0,.78) 0%, rgba(0,0,0,.28) 60%, rgba(0,0,0,0) 100%);z-index:1}
+
+  /* News Card */
+  .content{position:absolute;left:16px;right:16px;bottom:20px;z-index:2;display:flex;flex-direction:column;gap:8px}
+  .tag{align-self:flex-start;background:var(--glass);border:1px solid var(--ring);padding:4px 10px;border-radius:999px;font-size:12px}
+  .title{font-size:clamp(22px,4.2vw,34px);font-weight:800;line-height:1.15}
+  .summary{color:var(--muted);font-size:15px;line-height:1.45}
+  .meta{display:flex;align-items:center;gap:10px;font-size:13px}
+  .author-dot{width:18px;height:18px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2))}
+  .read{align-self:flex-start;margin-top:4px;display:inline-block;font-size:14px;text-decoration:none;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));padding:6px 10px;border-radius:8px}
+
+  /* Weather Card */
+  .weather-wrap{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:2;padding:24px 16px;gap:14px;text-align:center}
+  .weather-chip{font-size:12px;background:var(--glass);border:1px solid var(--ring);padding:6px 10px;border-radius:999px}
+  .weather-temp{font-size:clamp(56px,12vw,96px);font-weight:900;line-height:1}
+  .weather-cond{font-size:clamp(16px,3.6vw,20px);color:var(--muted)}
+  .weather-days{display:flex;gap:12px;width:100%;max-width:680px;margin-top:6px}
+  .w-day{flex:1;background:rgba(0,0,0,.28);border:1px solid var(--ring);border-radius:14px;padding:12px 10px;display:flex;flex-direction:column;gap:6px;align-items:center}
+  .w-name{font-weight:700;font-size:13px;opacity:.9}
+  .w-emoji{font-size:22px}
+  .w-temps{font-size:13px;display:flex;gap:8px}
+  .w-hi{font-weight:700}
+  .w-lo{color:var(--muted)}
+  .weather-link{margin-top:8px;display:inline-block;font-size:14px;text-decoration:none;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));padding:8px 12px;border-radius:10px}
+
+  /* Weekend Card (denser, centered) */
+  .weekend-wrap{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:2;padding:26px 16px;gap:14px;text-align:left}
+  .weekend-inner{width:100%;max-width:820px}
+  .weekend-chip{font-size:12px;background:var(--glass);border:1px solid var(--ring);padding:6px 10px;border-radius:999px;display:inline-block;margin-bottom:6px}
+  .weekend-title{font-size:clamp(26px,5vw,40px);font-weight:900;margin-bottom:2px}
+  .weekend-sub{color:var(--muted);margin-bottom:10px}
+  .grid{display:grid;grid-template-columns:1fr;gap:10px}
+  .li{display:flex;gap:12px;align-items:flex-start;background:rgba(0,0,0,.28);border:1px solid var(--ring);border-radius:12px;padding:12px 14px}
+  .li .em{font-size:22px;line-height:1.1}
+  .li .txt{font-size:16px;line-height:1.35}
+  .li .txt b{font-weight:800}
+  .more-link{display:inline-block;margin-top:10px;font-size:14px;text-decoration:none;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));padding:9px 12px;border-radius:10px}
+  @media (min-width:800px){ .grid{grid-template-columns:1fr 1fr} }
+
+  /* Actions */
+  .actions{position:absolute;right:12px;bottom:100px;display:flex;flex-direction:column;gap:10px;z-index:40}
+  .btn{width:38px;height:38px;border-radius:10px;background:var(--glass);border:1px solid var(--ring);display:grid;place-items:center;cursor:pointer;font-size:18px;transition:transform .15s ease}
+  .btn:active{transform:scale(.96)}
+  .btn.liked{background:rgba(255,64,64,.25);border-color:rgba(255,64,64,.5)}
+  .count{text-align:center;color:var(--muted);font-size:11px;margin-top:2px}
+
+  /* Hint */
+  #hint{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);background:var(--glass);border:1px solid var(--ring);backdrop-filter:blur(6px);padding:8px 12px;border-radius:10px;opacity:0;transition:opacity .25s ease;z-index:50}
+  #hint.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="progress"><div class="progress-fill" id="prog"></div></div>
+  <div id="cards"></div>
+
+  <div class="actions" aria-label="Actions">
+    <div><div class="btn" id="likeBtn" title="Like">❤️</div><div class="count" id="likeCount">0</div></div>
+    <div><div class="btn" id="commentBtn" title="Comments">💬</div><div class="count" id="commentCount">0</div></div>
+    <div><div class="btn" id="shareBtn" title="Share">📤</div><div class="count" id="shareCount">0</div></div>
+    <div><div class="btn" id="bookmarkBtn" title="Bookmark">🔖</div></div>
+  </div>
+
+  <div id="hint">Swipe up for next story! 👆</div>
+</div>
+
+<script>
+/* ========= SPECIAL CARDS ========= */
+const weatherCard = {
+  type: 'weather',
+  bg: 'linear-gradient(135deg,#2f80ed,#56ccf2)',
+  currentTempF: 80,
+  currentCond: 'Mostly sunny & pleasant',
+  days: [
+    { name:'FRI', emoji:'☀️', hi:80, lo:58 },
+    { name:'SAT', emoji:'☀️', hi:78, lo:61 },
+    { name:'SUN', emoji:'🌤️', hi:87, lo:70 }
+  ],
+  link: 'http://boston.com/weather'
+};
+
+const weekendCard = {
+  type: 'weekend',
+  bg: 'linear-gradient(135deg,#667eea,#764ba2)', /* plain */
+  items: [
+    { emoji:'🎬', title:'Movies under the stars', blurb:'Free outdoor screenings across the city.' },
+    { emoji:'💪', title:'Fitness on the Greenway', blurb:'Yoga, Zumba, HIIT & more—most days.' },
+    { emoji:'🍝', title:'North End Feasts', blurb:"St. Agrippina, Fisherman’s, St. Anthony’s." },
+    { emoji:'🍦', title:'Ice Cream Rodeo', blurb:'Family day with scoops, games & music.' },
+    { emoji:'🎶', title:'Berklee Summer in the City', blurb:'Free live music in parks & plazas.' },
+    { emoji:'🛍️', title:'SoWa Open Market', blurb:'Artisans, food trucks & vibes — Sundays.' }
+  ],
+  link: 'https://www.boston.com/things-to-do/things-to-do/10-free-things-to-do-in-boston-in-august-2/'
+};
+
+/* ========= NEWS WITH URL + IMAGE ONLY ========= */
+const newsItemsRaw = [
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/07/AUGUST2025_dept_cigarettes_web_socialcrop.jpg", category:"🗞️ News", headline:"The Great Massachusetts Nicotine Prohibition", summary:"Is a nicotine-free Massachusetts actually on the table? Here’s what’s being discussed.", readingTime:"⏱️ 6 min read", author:"Boston Magazine", url:"https://www.bostonmagazine.com/news/2025/07/29/nicotine-free-massachusetts/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/04/May25_feature_drinking_web_socialcrop.jpg", category:"🗞️ News", headline:"Does Boston Still Drink?", summary:"A look at how our city’s relationship with alcohol is changing.", readingTime:"⏱️ 7 min read", author:"Boston Magazine", url:"https://www.bostonmagazine.com/news/does-boston-still-drink/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/06/Waterfall_AP24183733074551.jpg", category:"🗞️ News", headline:"How the Karen Read Case Turned a Neighborhood Bar Into a True Crime Landmark", summary:"The Waterfall Bar’s strange new reality in the public eye.", readingTime:"⏱️ 5 min read", author:"Boston Magazine", url:"https://www.bostonmagazine.com/news/karen-read-waterfall-bar-canton/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/07/lous-alyssa-blumstein-2-1200px.jpg", category:"🍽️ Restaurants", headline:"Yay, Cambridge Has a Swanky New Restaurant and Bar with Live Music", summary:"Lou’s in Harvard Square brings supper-club energy to Cambridge.", readingTime:"⏱️ 3 min read", author:"Boston Magazine", url:"https://www.bostonmagazine.com/restaurants/2025/08/01/lous-cambridge-music-restaurant-harvard-square/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/08/row-34-kenmore-rachel-leah-blumenthal-06-900px.jpg", category:"🍽️ Restaurants", headline:"Row 34, Boston’s Best Seafood Restaurant, Expands to Kenmore Square", summary:"Back to the neighborhood where it all began.", readingTime:"⏱️ 3 min read", author:"Rachel Leah Blumenthal", url:"https://www.bostonmagazine.com/restaurants/2025/08/07/row-34-kenmore-square/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2022/07/THE-CANTEEN_BRIAN-SAMUELS-PHOTOGRAPHY_SEPTEMBER-2021-IMG_2804-social.jpg", category:"🍽️ Restaurants", headline:"The Top Restaurants in Provincetown Right Now", summary:"Where to eat on your next P-town escape.", readingTime:"⏱️ 5 min read", author:"Boston Magazine", url:"https://www.bostonmagazine.com/restaurants/best-restaurants-provincetown/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/08/bubble-bath-back-bay-rachel-leah-blumenthal-05-900px.jpg", category:"🍽️ Restaurants", headline:"Where to Eat in Greater Boston for August 2025", summary:"Hot-list of new & notable spots to try right now.", readingTime:"⏱️ 4 min read", author:"Rachel Leah Blumenthal", url:"https://www.bostonmagazine.com/restaurants/2025/08/04/hot-new-boston-restaurants-august-2025/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/08/Louis-Corner-Food-Shot-mazi-food-group.jpg", category:"🍽️ Restaurants", headline:"The Schtick at Louis Corner Is No Schtick", summary:"South End newcomer keeps it classic—no gimmicks.", readingTime:"⏱️ 3 min read", author:"Harriet Gaye", url:"https://www.bostonmagazine.com/restaurants/2025/08/06/louis-corner-south-end-boston/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2025/07/072825_ThingsToDo-template.jpg", category:"🎉 Things To Do", headline:"Things to Do This Weekend in Boston", summary:"Concerts, comedy, festivals, and more.", readingTime:"⏱️ 5 min read", author:"Mallory Matthew Dinaro", url:"https://www.bostonmagazine.com/things-to-do/weekend/" },
+  { image:"https://cdn10.bostonmagazine.com/wp-content/uploads/sites/2/2023/12/fea_bobw-1.jpg", category:"💍 Weddings", headline:"Best of Boston Weddings 2024", summary:"A-list vendors to make planning easy.", readingTime:"⏱️ 6 min read", author:"Boston Weddings Editors", url:"https://www.bostonmagazine.com/weddings/2024/01/03/best-of-boston-weddings-2024/" }
+];
+
+/* keep only items that actually have both url & image (already true, but guard anyway) */
+const newsItems = newsItemsRaw.filter(n => n.url && n.image);
+
+/* Shuffle news items (Fisher–Yates) */
+function shuffle(arr){
+  const a = arr.slice();
+  for(let i=a.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+
+/* Compose final feed:
+   - Randomized news
+   - Insert weather at index 2 (3rd card)
+   - Append weekend card at the end
+*/
+function buildFeed(){
+  const shuffled = shuffle(newsItems);
+  const out = shuffled.slice();
+  const indexForWeather = Math.min(2, out.length); // 3rd position or end if fewer
+  out.splice(indexForWeather, 0, weatherCard);
+  out.push(weekendCard);
+  return out;
+}
+const items = buildFeed();
+
+/* UI state per item */
+let state = items.map(it=>({likes:it.likes||0,comments:it.comments||0,shares:it.shares||0,liked:false}));
+
+/* DOM refs */
+const cardsEl = document.getElementById('cards');
+const progEl  = document.getElementById('prog');
+const hintEl  = document.getElementById('hint');
+
+const likeBtn = document.getElementById('likeBtn');
+const likeCount = document.getElementById('likeCount');
+const commentCount = document.getElementById('commentCount');
+const shareBtn = document.getElementById('shareBtn');
+const shareCount = document.getElementById('shareCount');
+const bookmarkBtn = document.getElementById('bookmarkBtn');
+
+let current = 0;
+let startY = 0, currY = 0, dragging = false;
+
+/* Build cards */
+function buildCards(){
+  cardsEl.innerHTML = items.map((it,i)=>{
+    if (it.type === 'weather'){
+      return `
+      <div class="card ${i===0?'active':i>0?'next':'prev'}" data-idx="${i}">
+        <div class="media">
+          <div class="blur-bg" style="background:${it.bg}"></div>
+          <div class="shade"></div>
+          <div class="weather-wrap">
+            <div class="weather-chip">⛅ Weekend Weather — Boston</div>
+            <div class="weather-temp">${Math.round(it.currentTempF)}°</div>
+            <div class="weather-cond">${it.currentCond}</div>
+            <div class="weather-days">
+              ${it.days.map(d=>`
+                <div class="w-day">
+                  <div class="w-name">${d.name}</div>
+                  <div class="w-emoji">${d.emoji}</div>
+                  <div class="w-temps"><span class="w-hi">${d.hi}°</span><span class="w-lo">${d.lo}°</span></div>
+                </div>`).join('')}
+            </div>
+            <a class="weather-link" href="${it.link}" target="_blank" rel="noopener">More weather ↗</a>
+          </div>
+        </div>
+      </div>`;
+    }
+    if (it.type === 'weekend'){
+      return `
+      <div class="card ${i===0?'active':i>0?'next':'prev'}" data-idx="${i}">
+        <div class="media">
+          <div class="blur-bg" style="background:${it.bg}"></div>
+          <div class="shade"></div>
+          <div class="weekend-wrap">
+            <div class="weekend-inner">
+              <span class="weekend-chip">🎉 Happening This Weekend — Free</span>
+              <h2 class="weekend-title">Boston picks</h2>
+              <div class="weekend-sub">Free & fun events around the city.</div>
+              <div class="grid">
+                ${it.items.map(ev=>`
+                  <div class="li">
+                    <div class="em">${ev.emoji}</div>
+                    <div class="txt"><b>${ev.title}</b> — ${ev.blurb}</div>
+                  </div>`).join('')}
+              </div>
+              <a class="more-link" href="${it.link}" target="_blank" rel="noopener">See all 10 picks ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+    /* News default */
+    const blurStyle = it.image ? `style="background-image:url('${it.image}')" ` : `style="background:linear-gradient(135deg,#667eea,#764ba2)" `;
+    const imgTag = it.image ? `<img class="img" src="${it.image}" alt="">` : '';
+    return `
+    <div class="card ${i===0?'active':i>0?'next':'prev'}" data-idx="${i}">
+      <div class="media">
+        <div class="blur-bg" ${blurStyle}></div>
+        ${imgTag}
+        <div class="shade"></div>
+        <div class="content">
+          <span class="tag">${it.category || '📰 News'}</span>
+          <h2 class="title">${it.headline || ''}</h2>
+          <p class="summary">${it.summary || ''}</p>
+          <div class="meta">
+            <div>${it.readingTime || ''}</div>
+            <div style="display:flex;align-items:center;gap:8px;"><div class="author-dot"></div><span>${it.author || 'Staff'}</span></div>
+          </div>
+          ${it.url ? `<a class="read" href="${it.url}" target="_blank" rel="noopener">Read ↗</a>` : ``}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  window.cards = [...document.querySelectorAll('.card')];
+  updatePositions();
+  updateCounts();
+}
+
+/* Positions / progress */
+function updatePositions(){
+  window.cards.forEach((c,i)=>{
+    c.classList.remove('prev','active','next');
+    if(i===current) c.classList.add('active');
+    else if(i>current) c.classList.add('next');
+    else c.classList.add('prev');
+    c.style.transform=''; c.style.opacity='';
+  });
+  progEl.style.width = ((current+1)/items.length)*100 + '%';
+}
+function formatCount(n){ return n>=1000 ? (n/1000).toFixed(1)+'k' : String(n) }
+function updateCounts(){
+  const s = state[current];
+  likeCount.textContent = formatCount(s.likes);
+  commentCount.textContent = formatCount(s.comments);
+  shareCount.textContent = formatCount(s.shares);
+  likeBtn.classList.toggle('liked', !!s.liked);
+}
+
+/* Navigation */
+function nextCard(){ current = (current < items.length-1) ? current+1 : 0; updatePositions(); updateCounts(); hint('Nice swipe! 🔥'); }
+function prevCard(){ if(current>0) current--; updatePositions(); updateCounts(); hint('Going back 👀'); }
+
+/* Drag/swipe */
+function onStart(y){ startY=y; currY=y; dragging=true; }
+function onMove(y){
+  if(!dragging) return; currY=y;
+  const diff = startY - currY;
+  const act = window.cards[current];
+  if(act){
+    const follow = Math.max(-70, Math.min(70, -diff*0.25));
+    act.style.transform = `translateY(${follow}px)`;
+    act.style.opacity = String(1 - Math.min(Math.abs(diff)/900, .25));
+  }
+}
+function onEnd(){
+  if(!dragging) return; dragging=false;
+  const diff = startY - currY;
+  const act = window.cards[current]; if(act){ act.style.transform=''; act.style.opacity=''; }
+  if(diff>80) nextCard(); else if(diff<-80) prevCard();
+}
+
+/* Events */
+const app = document.getElementById('app');
+app.addEventListener('touchstart', e=>onStart(e.touches[0].clientY), {passive:true});
+app.addEventListener('touchmove', e=>{onMove(e.touches[0].clientY); e.preventDefault();}, {passive:false});
+app.addEventListener('touchend', onEnd);
+app.addEventListener('mousedown', e=>onStart(e.clientY));
+app.addEventListener('mousemove', e=>onMove(e.clientY));
+window.addEventListener('mouseup', onEnd);
+
+document.addEventListener('keydown', e=>{
+  if(e.key==='ArrowUp' || e.key===' '){ e.preventDefault(); nextCard(); }
+  if(e.key==='ArrowDown'){ e.preventDefault(); prevCard(); }
+});
+
+/* Actions */
+document.getElementById('likeBtn').addEventListener('click', ()=>{
+  const s = state[current]; s.liked = !s.liked; s.likes += s.liked ? 1 : -1;
+  updateCounts(); hint(s.liked ? 'Story liked! ❤️' : 'Like removed 💔');
+});
+document.getElementById('commentBtn').addEventListener('click', ()=>hint('Comments disabled in prototype 🧪'));
+document.getElementById('shareBtn').addEventListener('click', ()=>{ state[current].shares += 1; updateCounts(); hint('Story shared! 📤'); });
+document.getElementById('bookmarkBtn').addEventListener('click', ()=>{
+  const b = document.getElementById('bookmarkBtn');
+  b.style.background='rgba(255,215,0,.28)'; b.style.borderColor='#ffd700';
+  setTimeout(()=>{ b.style.background='var(--glass)'; b.style.borderColor='var(--ring)'; }, 900);
+  hint('Saved! 📑');
+});
+
+/* Hint */
+let hintTimer=null;
+function hint(msg){
+  hintEl.textContent = msg;
+  hintEl.classList.add('show');
+  clearTimeout(hintTimer);
+  hintTimer=setTimeout(()=>hintEl.classList.remove('show'),1400);
+}
+
+/* Init */
+buildCards();
+setTimeout(()=>hint('Swipe up for next story! 👆'), 700);
+</script>
+</body>
+</html>
